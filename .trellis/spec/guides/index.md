@@ -37,8 +37,10 @@ These guides help you **ask the right questions before coding**.
 - [ ] You're not sure where to put some logic
 - [ ] You are adding an event kind, JSONL record, RPC payload, or config field
 - [ ] UI / command code starts casting raw payload fields directly
+- [ ] **新增外部域名 / 三方服务 / 跨命名空间调用**（K8s 服务 → 必查 GitOps Sidecar egress 白名单，漏配表现是 502 空 body）
 
 → Read [Cross-Layer Thinking Guide](./cross-layer-thinking-guide.md)
+→ 新增外部域名 / 三方服务 / 跨命名空间调用时，必读 [Deployment Egress Guidelines](../ai-store-api/backend/deployment-egress-guidelines.md)（K8s 服务漏配 GitOps Sidecar 白名单 → 502 空 body）
 
 ### When to Think About Code Reuse
 

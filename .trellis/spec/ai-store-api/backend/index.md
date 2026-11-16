@@ -41,6 +41,14 @@ Use the project's response classes:
 - `NormalResponse` — `{ status, message? }` (no data)
 - `ResponseDto<T>` — `{ status: HttpStatus.OK, message, data }`
 
+### Outbound Whitelist — CRITICAL
+
+本服务运行在 K8s + Istio Sidecar 环境，**任何新增外部域名 / 跨命名空间服务调用都必须同步在 GitOps apps 仓库的 Sidecar `egress.hosts` 加白**，每个服务、每个环境独立配置。
+
+漏配的表现是**下游 502 且响应 body 为空 `{}`**，极易误判成「三方服务挂了」。判据：空 body 502 = Sidecar 拦截；有 body 的 5xx = 下游业务报错。
+
+详见 [Deployment Egress Guidelines](./deployment-egress-guidelines.md)。
+
 ### Controller Annotations
 - `@ApiExcludeEndpoint()` → skip Swagger generation for internal APIs
 - `@UseGuards(JwtAuthGuard)` → require JWT authentication
@@ -74,6 +82,7 @@ apis.aiStore.get('/api/path', params)  // GET
 | [Error Handling](./error-handling.md) | Error types, handling strategies | To fill |
 | [Quality Guidelines](./quality-guidelines.md) | Code standards, forbidden patterns | To fill |
 | [Logging Guidelines](./logging-guidelines.md) | Winston logging conventions | To fill |
+| [Deployment Egress Guidelines](./deployment-egress-guidelines.md) | GitOps Sidecar 出站白名单（新增外部域名必配） | Done |
 
 ---
 
