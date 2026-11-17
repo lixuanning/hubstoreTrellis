@@ -4,7 +4,7 @@
 # 核心概念：
 # - Session Recording：开发会话日志（journal），记录每次开发的上下文
 # - Task Lifecycle：任务生命周期（create → start → finish → archive）
-# - Monorepo Packages：4 个独立 git 子仓库的声明
+# - Monorepo Packages：5 个独立 git 子仓库的声明
 # - Channel Worker：多 agent 协作时的并发控制
 #
 # All values have sensible defaults. Only override what you need.
@@ -119,11 +119,14 @@ channel:
 # prompt_injection:
 #   skip_keyword: "no-trellis"   # "" disables the escape hatch entirely
 
-# 本项目 4 个子仓库声明（由 trellis init 自动检测，手动修正后保留）
+# 本项目 5 个子仓库声明（由 trellis init 自动检测，手动修正后保留）
 # 每个都是独立的 git 仓库（git: true），Trellis 不跨仓操作
 packages:
   ai-store-api:           # NestJS 后端服务（:3000）
     path: ai-store-api
+    git: true
+  store-app-center:       # Java Spring Boot 业务服务端（:8080）
+    path: store-app-center
     git: true
   storehub-servless:      # Node 中间件/代理层（:3001）
     path: storehub-servless

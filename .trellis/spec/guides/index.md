@@ -145,7 +145,7 @@ Tasks are small and frequent — a single feature may span 5-10 tasks. Code-leve
 
 ```
 打开项目 → AI 自动读取 .trellis/spec/ → 当场理解：
-  ├── 4 仓库架构与调用链路       (architecture-overview.md)
+  ├── 5 仓库架构与调用链路       (architecture-overview.md)
   ├── 本仓库的编码规范与踩坑清单  (spec/<package>/index.md)
   ├── 当前进行中的任务与 PRD      (tasks/<task>/)
   └── 跨包通用的思维检查清单      (guides/code-reuse/ cross-layer/)

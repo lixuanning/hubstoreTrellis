@@ -1,20 +1,31 @@
 # StoreHub 项目架构概览
 
-> **Purpose**: AI 在写任何代码前，必须先理解本项目的四仓库架构和调用关系。
+> **Purpose**: AI 在写任何代码前，必须先理解本项目的五仓库架构和调用关系。
 
 ---
 
 ## 系统架构
 
-本项目是一个 **monorepo**，包含 4 个子项目：
+本项目是一个 **monorepo**，包含 5 个子项目：
 
 ```
 storehub/
 ├── ai-store-api/         ← NestJS 后端，AI识别/核验/预警，端口 3000
+├── store-app-center/     ← Java 21 + Spring Boot 业务服务端，端口 8080
 ├── storehub-servless/    ← Node.js Serverless 中间件/网关，端口 3001
 ├── storehub-uniapp/      ← UniApp+Vue3 企业微信小程序（主）+ H5
 └── storehub-web/         ← Vue3+Vite H5 页面（webview 嵌入）
 ```
+
+| 子项目 | 语言/框架 | 端口 | 定位 | 独立 git |
+|--------|-----------|------|------|----------|
+| `ai-store-api` | NestJS + TypeORM | 3000 | AI 识别 / 核验 / 预警 | 是 |
+| `store-app-center` | Java 21 + Spring Boot 3.5 | 8080 | 业务 BFF：巡店预警 / 任务 / 消息 / 三方对接 | 是 |
+| `storehub-servless` | Node Serverless | 3001 | 唯一网关，认证 + 代理转发 | 是 |
+| `storehub-uniapp` | UniApp + Vue3 | — | 企业微信小程序主端 | 是 |
+| `storehub-web` | Vue3 + Vite | — | H5 子应用（webview） | 是 |
+
+> **`store-app-center` 与 `ai-store-api` 同层级**：都是被 serverless 代理的业务服务端，只是承担不同业务。它**不是** serverless 的替代，也不直接对外暴露网关。
 
 ---
 
@@ -25,18 +36,42 @@ uniapp (小程序)
     │
     ├─ [alova HTTP] ──→ serverless (网关, :3001)
     │                       │
-    │                       ├─→ ai-store-api (:3000)   NestJS 后端
-    │                       ├─→ 慧云 / 魅族 / 消防监   第三方系统
-    │                       ├─→ 小程序后端 / ERP / 财务 25+ 后端服务
+    │                       ├─→ ai-store-api (:3000)      NestJS 后端：AI 识别/核验
+    │                       ├─→ store-app-center (:8080)  Java 业务服务端：巡店/任务/消息
+    │                       ├─→ 慧云 / 魅族 / 消防监       第三方系统
+    │                       ├─→ 小程序后端 / ERP / 财务    25+ 后端服务
     │                       └─→ MySQL + Redis
     │
     └─ [webview] ─────→ storehub-web (H5 页面)
 ```
 
 **关键约束**：
-- uniapp **不直接**调用 ai，必须通过 serverless 代理
+- uniapp **不直接**调用 ai / store-app-center，必须通过 serverless 代理
 - serverless 是唯一网关，统一认证 + 代理转发
 - web 通过小程序 webview 嵌入，登录走 subAppStore 预登录流程
+- `store-app-center` 还有两条**不经过 serverless** 的入口：`omp/**`（运营后台直连）、`controller/**`（内部/服务间调用，无前缀）
+
+### 前端路径 ≠ Java 路径（必读）
+
+serverless **原样透传**路径，不做改写。前端调的是 serverless 的文件路由，Java 侧路径写在 `.post.ts` 内部：
+
+```
+uniapp:      /task/today-task/completeTask
+serverless:  src/task/today-task/completeTask.post.ts
+             → apis.storeAppCenter.post('/api/task/dailyrecord/confirmComplete', ...)
+Java:        @RequestMapping("api/task/dailyrecord") + @RequestMapping("confirmComplete")
+```
+
+| Java 包名 | 业务域 | serverless 是否已接 |
+|-----------|--------|--------------------|
+| `basic` | 门店 / 人员 / 菜单 / 角色 | ✅ `/api/basic/*` |
+| `task` | 任务与子任务 | ✅ `/api/task/*` |
+| `sqqdbasic` | 售罄（sell-out） | ✅ `/api/sqqdbasic/*` |
+| `wedoc` | 腾讯文档智能表格 | ✅ `/api/wedoc/*` |
+| `message`（`/api/weworkmessage/*`） | 企业微信消息 | ✅ |
+| `aixdbasic` | **AI 巡店预警**（`aixd` + `basic`，历史命名） | ❌ 当前无任何 `/api/aixdbasic/*` 调用 |
+
+> `aixdbasic` 只是 Java 内部包名，不是服务名、不是网关、也不是 URL 公共前缀。你在前端 / serverless 里没见过它是正常的——该模块目前未被 serverless 调用（可能由其他客户端或运营后台直连）。新增前端可用的接口时，**要在 serverless 补一个 `.post.ts`** 才会真正出现在小程序链路上。
 
 ---
 
@@ -120,6 +155,28 @@ src/
 - 使用 `@ApiExcludeEndpoint()` 标记非 Swagger 接口
 - 使用 `@UseGuards(JwtAuthGuard)` 保护需要认证的接口
 
+### store-app-center: Java 三层 + 三种入口前缀
+
+```
+src/main/java/com/bgkj/store/
+├── StoreApplication.java     ← 启动类（端口 8080，GET /health/check）
+├── <业务模块>/               ← aixdbasic / task / message / basic / apiclient / wedoc ...
+│   ├── api/                  ← /api/<模块>/**      小程序端（经 serverless）
+│   ├── omp/                  ← /omp/<模块>/**      运营后台
+│   ├── controller/           ← /<模块>/**          内部/服务间调用
+│   ├── service/ + impl/      ← 业务逻辑（extends BaseService<Dto>）
+│   ├── service/handler/      ← 跨模块/三方封装（唯一允许被其他模块引用的出口）
+│   ├── dao/                  ← extends BaseMapper<Dto>，方法内 this.list("语句id", ...)
+│   └── domain/{dto,entity,extend}
+└── common/                   ← 配置、枚举、工具、BaseEntity
+src/main/resources/mybatis/<业务模块>/XxxMapper.xml   ← SQL（namespace 用短名）
+```
+
+- Controller 只做 `ValidateHelper.validateNull` + 调 Service，**不写业务**
+- 统一用 `@AutoResult` 包装返回；文件流/Excel 导出用 `@AutoResult(value = false)`
+- 跨模块只允许引用 **Service 接口** 或 **Handler**，禁止直接引外部 `dao`
+- 详细规范见 [store-app-center/backend/index.md](../store-app-center/backend/index.md)，上手材料见 `store-app-center/doc/`（9 篇）
+
 ---
 
 ## 环境映射
@@ -131,6 +188,8 @@ src/
 | test | ktest.pagoda.com.cn | ai-store-api.aixundian | serverless test |
 | prod | pagoda.com.cn | ai-store-api.aixundian | serverless prod |
 
+**store-app-center**：本地固定 `:8080`；dev/test/uat/staging/prod 地址由 CI 的 `-P<env>` profile + `@package.environment@` 资源占位符注入，**不在代码里硬编码域名**。profile 默认 `local`，仓库内没有 `local/` 配置目录，实际读根 `application.properties`（内网 DB/Redis，必须连 VPN）。
+
 ---
 
 ## 修改后自检流程
@@ -138,8 +197,9 @@ src/
 | 改动范围 | 验证方式 |
 |----------|---------|
 | 仅改 ai | `curl :3000/xxx` → 验证 `{ status: 200, data: {...} }` |
+| 仅改 store-app-center | `curl -X POST :8080/api/xxx -H 'Content-Type: application/json' -d '{...}'` → 验证 `@AutoResult` 包装体；启动后先 `curl :8080/health/check` |
 | 改 serverless | `curl :3001/xxx` → 验证 `{ code: 0, data: {...} }` |
-| 两端都改 | 先 `curl :3000/xxx` 确认 ai 正确，再 `curl :3001/xxx` 验证完整链路 |
+| 两端都改 | 先 `curl :3000/xxx`（或 `:8080/...`）确认服务端正确，再 `curl :3001/xxx` 验证完整链路 |
 
 ### ⚠️ serverless 自检与登录白名单
 
