@@ -1,5 +1,8 @@
 #!/bin/zsh
-# 一次性启动 4 个 dev 服务：ai-store-api / serverless / uniapp / storehub-web
+# 目录首次创建时是空的，避免 zsh 对空 glob 报 "no matches found"
+setopt NULL_GLOB
+
+# 一次性启动 5 个 dev 服务：ai-store-api / serverless / uniapp / storehub-web / store-app-center(Java)
 # 启动后会自动监听各服务日志，解析 ready 信号与端口，全部就绪后打印
 # 服务地址表 + 持久化到 .dev-addresses.json
 
@@ -50,9 +53,15 @@ get_lan_ip() {
 # port_re 既要能匹配 Local 行也要能匹配 Network 行（vite 两种都会打）
 SERVICES=(
   "ai-store-api|ai-store.log|3000|successfully started|:3000"
-  "serverless|sl.log|3001|listening on port|3001"
-  "uniapp|uniapp.log|5173|VITE.*ready in|Local:.*:([0-9]+)|Network:.*://([^/]+):([0-9]+)"
+  # ready 信号按各服务真实日志校准（2026-11-19 核对）：
+  #   serverless 打印的是「服务启动成功：http://localhost:3001」，不是 "listening on port"
+  #   uniapp 打印的是小写「vite v5.2.8 ... ready in 5800ms」，大写 VITE.* 匹配不到
+  "serverless|sl.log|3001|服务启动成功|3001"
+  "uniapp|uniapp.log|5173|ready in [0-9]+|Local:.*:([0-9]+)|Network:.*://([^/]+):([0-9]+)"
   "storehub-web|web.log|5174|VITE.*ready in|Local:.*:([0-9]+)|Network:.*://([^/]+):([0-9]+)"
+  # Java：首次启动要 Maven 编译，ready 信号是 Spring Boot 的 "Started StoreApplication in X seconds"
+  # 注意：ready_re 里不能出现 `|`，它和这里的字段分隔符冲突
+  "store-app-center|java.log|8080|Started StoreApplication in|:8080"
 )
 
 # 初始化 state 文件
@@ -90,20 +99,28 @@ write_addr_file() {
 }
 
 print_summary() {
+  # $1 = true 表示等到了全部就绪；false 表示超时打印的当时状态
+  local all_ready="${1:-false}"
   local lan_ip
   lan_ip="$(get_lan_ip)"
   echo
   echo "────────────────────────────────────────────"
-  echo "✅ 全部服务就绪（LAN IP: $lan_ip）"
-  echo "┌────────────────┬───────────────────────────┬─────────────────────────────┐"
-  echo "│ Service        │ Local                     │ Network                     │"
-  echo "├────────────────┼───────────────────────────┼─────────────────────────────┤"
+  if [ "$all_ready" = "true" ]; then
+    echo "✅ 全部服务就绪（LAN IP: $lan_ip）"
+  else
+    echo "⚠️  等待超时，以下是当前状态（LAN IP: $lan_ip）"
+  fi
+  echo "┌──────────────────┬─────────┬───────────────────────────┬─────────────────────────────┐"
+  echo "│ Service          │ Status  │ Local                     │ Network                     │"
+  echo "├──────────────────┼─────────┼───────────────────────────┼─────────────────────────────┤"
   for svc in "${SERVICES[@]}"; do
     IFS='|' read -r name _ _ _ _ _ <<< "$svc"
     source "$STATE_DIR/$name"
-    printf "│ %-14s │ %-25s │ %-27s │\n" "$name" "http://localhost:$port" "$network_url"
+    local st="pending"
+    [ "$ready" = "true" ] && st="ready"
+    printf "│ %-16s │ %-7s │ %-25s │ %-27s │\n" "$name" "$st" "http://localhost:$port" "$network_url"
   done
-  echo "└────────────────┴───────────────────────────┴─────────────────────────────┘"
+  echo "└──────────────────┴─────────┴───────────────────────────┴─────────────────────────────┘"
   echo "📋 地址文件：$ADDR_FILE"
   echo "   读取方式：cat $ADDR_FILE | jq .services.uniapp.networkUrl"
   echo "────────────────────────────────────────────"
@@ -130,10 +147,11 @@ run_with_prefix() {
 # 注意：必须用 function 而不是 ( ... ) & 子 shell，
 #       zsh 在子 shell 中用 `local VAR; VAR=value` 会把赋值打到 stdout
 watcher() {
-  local TIMEOUT=30
+  local TIMEOUT=120   # Java 首次启动要编译，给它留足时间
   local START
   START=$(date +%s)
   local printed_summary=false
+  local timed_out=false
   local lan_ip="$(get_lan_ip)"
 
   while true; do
@@ -185,8 +203,12 @@ EOF
     if [ "$all_ready" = "true" ]; then
       write_addr_file
       if [ "$printed_summary" = "false" ]; then
-        print_summary
+        print_summary true
         printed_summary=true
+      elif [ "$timed_out" = "true" ]; then
+        # 超时后才补齐的服务：地址文件已经更新，这里只补一句提示（且只补一次）
+        timed_out=false
+        echo "✅ 全部服务就绪（地址已更新：$ADDR_FILE）"
       fi
       # watcher 继续运行保持 addr 文件最新；只打印一次
     fi
@@ -195,10 +217,10 @@ EOF
     local ELAPSED=$((NOW - START))
     if [ "$ELAPSED" -gt "$TIMEOUT" ] && [ "$printed_summary" = "false" ]; then
       echo
-      echo "⚠️  ${TIMEOUT}s 等待超时（部分服务可能未就绪），打印当前状态："
       write_addr_file
-      print_summary
+      print_summary false
       printed_summary=true
+      timed_out=true
     fi
 
     sleep 1
@@ -212,6 +234,7 @@ CYAN='\033[36m'
 GREEN='\033[32m'
 YELLOW='\033[33m'
 MAGENTA='\033[35m'
+BLUE='\033[34m'
 BOLD='\033[1m'
 RESET='\033[0m'
 
@@ -220,6 +243,7 @@ echo "   📦 ai-store-api :3000  → ${MAGENTA}ai-store${RESET}  npm run start:
 echo "   📦 serverless   :3001  → ${YELLOW}sl${RESET}        npm run debug"
 echo "   📦 uniapp H5    :5173? → ${CYAN}uniapp${RESET}     yarn dev:h5:dev"
 echo "   📦 storehub-web :5174? → ${GREEN}web${RESET}        yarn dev"
+echo "   📦 store-app-center :8080 → ${BLUE}java${RESET}     ./mvnw -s ./settings.xml spring-boot:run（首次要编译）"
 echo
 echo "   按 Ctrl+C 一次性关闭所有进程"
 echo "   全部 ready 后会自动打印地址表 + 写 .dev-addresses.json"
@@ -229,8 +253,9 @@ run_with_prefix "ai-store" "$MAGENTA" "$ROOT_DIR/ai-store-api"      "ai-store.lo
 run_with_prefix "sl"       "$YELLOW"  "$ROOT_DIR/storehub-servless" "sl.log"       npm run debug
 run_with_prefix "uniapp"   "$CYAN"    "$ROOT_DIR/storehub-uniapp"   "uniapp.log"   yarn dev:h5:dev
 run_with_prefix "web"      "$GREEN"   "$ROOT_DIR/storehub-web"      "web.log"      yarn dev
+run_with_prefix "java"     "$BLUE"    "$ROOT_DIR/store-app-center"  "java.log"     ./mvnw -s ./settings.xml spring-boot:run
 
-echo "⏳ 等待各服务 ready（最多 30s）..."
+echo "⏳ 等待各服务 ready（最多 120s；Java 首次启动要编译，会慢一些）..."
 
 for pid in "${pids[@]}"; do
   wait "$pid"

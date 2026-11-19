@@ -5,6 +5,10 @@
       "path": "./ai-store-api"
     },
     {
+      "name": "store-app-center",
+      "path": "./store-app-center"
+    },
+    {
       "name": "storehub-servless",
       "path": "./storehub-servless"
     },

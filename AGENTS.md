@@ -59,4 +59,11 @@ Managed by Trellis. Edits outside this block are preserved; edits inside may be 
 ## 6. 任务粒度
 - 主体交付完成即 `task.py finish`，不拖到收尾。
 - 后续 UI 微调**不塞回老任务**，也**不新开任务**。
+
+## 7. Trellis 在 DSH 下的执行方式
+- 平台接线在 `.trae/`（hooks / agents / commands / skills），DSH 不读。DSH 下唯一的强注入是**本文件**（Trellis 块 + 本节）。
+- 所有 `task.py` 调用走 `./trellis-task.sh <子命令>`：它把 `DSH_SESSION_ID` 映射成 `TRELLIS_CONTEXT_ID`。直连 `python3 .trellis/scripts/task.py` 会降级——`start` 不写会话指针，跨轮 `current` 恒为 none。
+- 征求「是否建任务」**只在判为重活时**发生；微调/常规直接动手，不在每轮开头问。此条优先于 `.trellis/workflow.md` 中 `[workflow-state:no_task]` 的每轮征询描述。
+- 重活派子代理时：提示词以 `Active task: <路径>` 开头，并把 `.trellis/agents/implement.md` / `check.md` 当角色说明读入；`implement.jsonl` / `check.jsonl` 要手工读取（DSH 不做自动注入）。
+- `trellis-*` 技能在 `.trae/skills/<name>/SKILL.md`，DSH 技能目录里没有；需要时直接 read 该文件。
 <!-- AI-COLLAB:END -->
