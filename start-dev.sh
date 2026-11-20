@@ -2,7 +2,9 @@
 # 目录首次创建时是空的，避免 zsh 对空 glob 报 "no matches found"
 setopt NULL_GLOB
 
-# 一次性启动 5 个 dev 服务：ai-store-api / serverless / uniapp / storehub-web / store-app-center(Java)
+# 启动 dev 服务：ai-store-api / serverless / uniapp / storehub-web / store-app-center(Java)
+# 用法：./start-dev.sh            → 全部启动
+#       ./start-dev.sh uni sl     → 只启动 uniapp + serverless（可任意组合）
 # 启动后会自动监听各服务日志，解析 ready 信号与端口，全部就绪后打印
 # 服务地址表 + 持久化到 .dev-addresses.json
 
@@ -10,10 +12,6 @@ ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 LOG_DIR="$ROOT_DIR/.dev-logs"
 ADDR_FILE="$ROOT_DIR/.dev-addresses.json"
 STATE_DIR="$ROOT_DIR/.dev-state"
-
-mkdir -p "$LOG_DIR" "$STATE_DIR"
-rm -f "$LOG_DIR"/*.log "$STATE_DIR"/*
-echo '{}' > "$ADDR_FILE"
 
 pids=()
 watcher_pid=""
@@ -33,6 +31,8 @@ cleanup() {
     wait "$pid" 2>/dev/null
   done
   rm -rf "$STATE_DIR"
+  # 退出后不要把上一次的 ready=true 留在地址文件里，否则下次排查会被误导
+  echo '{}' > "$ADDR_FILE"
   echo "✅ 所有进程已关闭"
   exit 0
 }
@@ -49,20 +49,52 @@ get_lan_ip() {
   fi
 }
 
-# 服务元数据：name|logfile|default_port|ready_regex|port_re
-# port_re 既要能匹配 Local 行也要能匹配 Network 行（vite 两种都会打）
-SERVICES=(
-  "ai-store-api|ai-store.log|3000|successfully started|:3000"
+# 用法：./start-dev.sh [ai] [sl] [uni] [web] [java]
+#   不传参数 = 全部启动；传参 = 只启动指定的服务（可多个，顺序随意）
+#   ai=ai-store-api  sl=serverless  uni=uniapp H5  web=storehub-web  java=store-app-center
+typeset -A SERVICE_DEFS
+SERVICE_DEFS=(
+  # 服务元数据：name|logfile|default_port|ready_regex|port_re
+  # port_re 既要能匹配 Local 行也要能匹配 Network 行（vite 两种都会打）
+  ai   "ai-store-api|ai-store.log|3000|successfully started|:3000"
   # ready 信号按各服务真实日志校准（2026-11-19 核对）：
   #   serverless 打印的是「服务启动成功：http://localhost:3001」，不是 "listening on port"
   #   uniapp 打印的是小写「vite v5.2.8 ... ready in 5800ms」，大写 VITE.* 匹配不到
-  "serverless|sl.log|3001|服务启动成功|3001"
-  "uniapp|uniapp.log|5173|ready in [0-9]+|Local:.*:([0-9]+)|Network:.*://([^/]+):([0-9]+)"
-  "storehub-web|web.log|5174|VITE.*ready in|Local:.*:([0-9]+)|Network:.*://([^/]+):([0-9]+)"
+  sl   "serverless|sl.log|3001|服务启动成功|3001"
+  uni  "uniapp|uniapp.log|5173|ready in [0-9]+|Local:.*:([0-9]+)|Network:.*://([^/]+):([0-9]+)"
+  web  "storehub-web|web.log|5174|VITE.*ready in|Local:.*:([0-9]+)|Network:.*://([^/]+):([0-9]+)"
   # Java：首次启动要 Maven 编译，ready 信号是 Spring Boot 的 "Started StoreApplication in X seconds"
   # 注意：ready_re 里不能出现 `|`，它和这里的字段分隔符冲突
-  "store-app-center|java.log|8080|Started StoreApplication in|:8080"
+  java "store-app-center|java.log|8080|Started StoreApplication in|:8080"
 )
+
+ALL_KEYS=(ai sl uni web java)
+selected=()
+if [ $# -eq 0 ]; then
+  selected=("${ALL_KEYS[@]}")
+else
+  for arg in "$@"; do
+    if [ -n "${SERVICE_DEFS[$arg]}" ]; then
+      selected+=("$arg")
+    else
+      echo "❌ 未知服务：$arg"
+      echo "   可用入参：ai sl uni web java（可组合，例如 ./start-dev.sh uni sl）"
+      exit 1
+    fi
+  done
+  # 去重（./start-dev.sh uni uni）
+  selected=("${(@u)selected}")
+fi
+
+SERVICES=()
+for key in "${selected[@]}"; do
+  SERVICES+=("${SERVICE_DEFS[$key]}")
+done
+
+# 参数校验通过后再清理上次的日志/状态，避免输错参数把正在跑的 dev 日志清掉
+mkdir -p "$LOG_DIR" "$STATE_DIR"
+rm -f "$LOG_DIR"/*.log "$STATE_DIR"/*
+echo '{}' > "$ADDR_FILE"
 
 # 初始化 state 文件
 for svc in "${SERVICES[@]}"; do
@@ -239,23 +271,40 @@ BOLD='\033[1m'
 RESET='\033[0m'
 
 echo "${BOLD}🚀 StoreHub Dev Environment 启动中...${RESET}"
-echo "   📦 ai-store-api :3000  → ${MAGENTA}ai-store${RESET}  npm run start:debug"
-echo "   📦 serverless   :3001  → ${YELLOW}sl${RESET}        npm run debug"
-echo "   📦 uniapp H5    :5173? → ${CYAN}uniapp${RESET}     yarn dev:h5:dev"
-echo "   📦 storehub-web :5174? → ${GREEN}web${RESET}        yarn dev"
-echo "   📦 store-app-center :8080 → ${BLUE}java${RESET}     ./mvnw -s ./settings.xml spring-boot:run（首次要编译）"
+for key in "${selected[@]}"; do
+  case "$key" in
+    ai)   echo "   📦 ai-store-api :3000  → ${MAGENTA}ai-store${RESET}  npm run start:debug" ;;
+    sl)   echo "   📦 serverless   :3001  → ${YELLOW}sl${RESET}        npm run debug" ;;
+    uni)  echo "   📦 uniapp H5    :5173? → ${CYAN}uniapp${RESET}     yarn dev:h5:dev" ;;
+    web)  echo "   📦 storehub-web :5174? → ${GREEN}web${RESET}        yarn dev" ;;
+    java) echo "   📦 store-app-center :8080 → ${BLUE}java${RESET}     ./mvnw -s ./settings.xml spring-boot:run（首次要编译）" ;;
+  esac
+done
 echo
 echo "   按 Ctrl+C 一次性关闭所有进程"
 echo "   全部 ready 后会自动打印地址表 + 写 .dev-addresses.json"
 echo "────────────────────────────────────────────"
 
-run_with_prefix "ai-store" "$MAGENTA" "$ROOT_DIR/ai-store-api"      "ai-store.log" npm run start:debug
-run_with_prefix "sl"       "$YELLOW"  "$ROOT_DIR/storehub-servless" "sl.log"       npm run debug
-run_with_prefix "uniapp"   "$CYAN"    "$ROOT_DIR/storehub-uniapp"   "uniapp.log"   yarn dev:h5:dev
-run_with_prefix "web"      "$GREEN"   "$ROOT_DIR/storehub-web"      "web.log"      yarn dev
-run_with_prefix "java"     "$BLUE"    "$ROOT_DIR/store-app-center"  "java.log"     ./mvnw -s ./settings.xml spring-boot:run
+start_service() {
+  local key="$1"
+  case "$key" in
+    ai)   run_with_prefix "ai-store" "$MAGENTA" "$ROOT_DIR/ai-store-api"      "ai-store.log" npm run start:debug ;;
+    sl)   run_with_prefix "sl"       "$YELLOW"  "$ROOT_DIR/storehub-servless" "sl.log"       npm run debug ;;
+    uni)  run_with_prefix "uniapp"   "$CYAN"    "$ROOT_DIR/storehub-uniapp"   "uniapp.log"   yarn dev:h5:dev ;;
+    web)  run_with_prefix "web"      "$GREEN"   "$ROOT_DIR/storehub-web"      "web.log"      yarn dev ;;
+    java) run_with_prefix "java"     "$BLUE"    "$ROOT_DIR/store-app-center"  "java.log"     ./mvnw -s ./settings.xml spring-boot:run ;;
+  esac
+}
 
-echo "⏳ 等待各服务 ready（最多 120s；Java 首次启动要编译，会慢一些）..."
+for key in "${selected[@]}"; do
+  start_service "$key"
+done
+
+if [ ${#selected[@]} -eq ${#ALL_KEYS[@]} ]; then
+  echo "⏳ 等待各服务 ready（最多 120s；Java 首次启动要编译，会慢一些）..."
+else
+  echo "⏳ 等待所选服务 ready（最多 120s）..."
+fi
 
 for pid in "${pids[@]}"; do
   wait "$pid"
