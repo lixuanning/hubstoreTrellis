@@ -7,6 +7,8 @@
 # ===== 敏感文件 =====
 .trae/mcp.json        # MCP 配置含 Token，不提交
 
+
+.tmp-preview
 # ===== 系统 & 运行时 =====
 .DS_Store
 node_modules/
