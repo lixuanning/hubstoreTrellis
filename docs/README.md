@@ -13,6 +13,7 @@
 | [百果AI助手产品蓝图](./ai-assistant-roadmap.md) | 产品 / 技术 | 了解 AI 功能的产品规划和架构方案 |
 | [百果AI助手 模块设计](./百果AI助手-模块设计.md) | 产品 / 技术 / 开发 | 了解 AI 助手的模块划分、接口协议与实施约束 |
 | [MCP 设计与使用指南](./mcp-design-and-usage.md) | 开发者 | 配置 AI 编辑器的外部工具（设计稿、接口文档、搜索等） |
+| [Claude Code 使用指南](./Claude-Code使用指南.md) | 用 Claude Code 开发的同学 | 怎么在 storehub 里让它按 Trellis 规范干活、不翻车 |
 
 ---
 

@@ -38,7 +38,7 @@
 | 结果表重新复核 | `POST /vfm-verify/re-verify` | **异步**：主接口立即返回，后台跑 |
 
 **统一行为**：
-- 默认模型：`qwen3.5-plus`（接口未传 `model` 时）
+- 默认模型：`qwen3.7-plus`（接口未传 `model` 时）
 - 提示词解析：4 级 fallback
   1. 显式 `promptId` 入参
   2. 同 `checkCode` 下 `enabled=1` 的提示词
@@ -64,7 +64,7 @@ curl -X POST http://localhost:3000/vfm-verify/pipeline \
 
 - [ ] 返回 `{success:true, data:{sample:{...}, result:{...}, review:{isValid, confidence, reason}}}`
 - [ ] `vfm_samples` 新增/覆盖一条
-- [ ] `vfm_results` 新增/覆盖一条，`vfmName='qwen3.5-plus'`，`vfmCode='qwen3.5-plus'`
+- [ ] `vfm_results` 新增/覆盖一条，`vfmName='qwen3.7-plus'`，`vfmCode='qwen3.7-plus'`
 - [ ] `vfm_results.update_time` = 当前时间（不是历史 create_time）
 
 > ⚠️ **重要：`/vfm-verify/pipeline-batch` 已加白名单免签**（对内批量入口），可直接 curl 调用，不需要 aixd 签名头。其它 vfm-* 接口都需带 `aixd: <signature>` 头。
@@ -210,7 +210,7 @@ curl -X POST http://localhost:3000/vfm-verify/re-verify \
 ## 5. json_schema 强约束（最新改动）
 
 > 对齐 Java 参考实现：所有走 DashScope / OpenAI 兼容接口的模型都强制 `response_format.json_schema.strict=true`。
-> 涵盖：qwen3.5-plus / qwen3.7-plus / qwen3-vl-plus / qwen3-vl-max / qwen-vl-plus / qwen-vl-max / qwen3.6-flash。
+> 涵盖：qwen3.7-plus / qwen4-max / qwen3.8-flash / qwen3-vl-plus / qwen-vl-plus / qwen-vl-max。
 > 本地模型 `qwen3-vl-4b-local` 不走此端点，不受此约束。
 
 ### 测试用例
@@ -218,11 +218,11 @@ curl -X POST http://localhost:3000/vfm-verify/re-verify \
 #### T5.1 各模型都能跑通
 
 依次用以下模型各跑 1 条样本，期望全部成功：
-- [ ] `qwen3.5-plus`（默认）
-- [ ] `qwen3.7-plus`
+- [ ] `qwen3.7-plus`（默认）
+- [ ] `qwen4-max`
+- [ ] `qwen3.8-flash`
 - [ ] `qwen3-vl-plus`
 - [ ] `qwen-vl-plus`
-- [ ] `qwen3.6-flash`
 
 #### T5.2 响应是纯 JSON
 
@@ -289,7 +289,7 @@ curl -X POST http://localhost:3000/vfm-verify/pipeline \
 | R1 | 前端「记录表」「样本表」页面打开正常 | 不报错 |
 | R2 | 记录表 `update_time` 字段 | 每次 AI 复核后更新到当前时间 |
 | R3 | 记录表 `vfm_check_date` 字段 | 等于 `sample.create_time`（数据来源时间），**不**等于 AI 复核时间 |
-| R4 | 记录表 `vfm_name` / `vfm_code` 字段 | 跟当时调用的模型一致（不是默认 qwen3.5-plus） |
+| R4 | 记录表 `vfm_name` / `vfm_code` 字段 | 跟当时调用的模型一致（不是默认 qwen3.7-plus） |
 | R5 | 提示词管理「编辑」保存后立即生效 | 后续复核使用新 prompt |
 | R6 | 标签管理列表 | 系统标签置顶 + 置灰编辑/删除 |
 | R7 | 调试平台 `ModelDebug.vue` 跑通任意模型 | 不报错，UI 正常显示 `accepted, count, message` toast |
